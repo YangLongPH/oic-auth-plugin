@@ -97,6 +97,7 @@ import org.jenkinsci.plugins.oic.properties.DisableTokenVerification;
 import org.jenkinsci.plugins.oic.properties.EscapeHatch;
 import org.jenkinsci.plugins.oic.properties.LoginQueryParameters;
 import org.jenkinsci.plugins.oic.properties.LogoutQueryParameters;
+import org.jenkinsci.plugins.oic.properties.OfflineAuthenticationToken;
 import org.jenkinsci.plugins.oic.properties.OfflineLogin;
 import org.jenkinsci.plugins.oic.properties.Pkce;
 import org.kohsuke.accmod.Restricted;
@@ -1240,6 +1241,10 @@ public class OicSecurityRealm extends SecurityRealm {
         }
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication instanceof OfflineAuthenticationToken) {
+            // password session: the user's OIDC token (maybe stale, from an older SSO login) is not its own
+            return true;
+        }
         User user = User.get2(authentication);
         if (user == null) {
             return true;

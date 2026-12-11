@@ -8,9 +8,11 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import hudson.model.User;
+import hudson.security.SecurityRealm;
 import hudson.util.Secret;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
+import org.jenkinsci.plugins.oic.properties.OfflineAuthenticationToken;
 import org.jenkinsci.plugins.oic.properties.OfflineLogin;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -62,6 +64,18 @@ class OfflineSessionTest {
     @Test
     void sessionKeptWhileProviderDown() throws Exception {
         ProviderHealth.setOverrideForTesting(false);
+        HttpServletResponse response = mock(HttpServletResponse.class);
+        assertTrue(realm.handleTokenExpiration(request, response));
+        verify(response, never()).sendRedirect(anyString());
+    }
+
+    @Test
+    void passwordSessionIgnoresStaleOidcToken() throws Exception {
+        // provider is up, the user's token from an older SSO login is expired and has no usable refresh
+        ProviderHealth.setOverrideForTesting(true);
+        SecurityContextHolder.getContext()
+                .setAuthentication(
+                        new OfflineAuthenticationToken("alice", List.of(SecurityRealm.AUTHENTICATED_AUTHORITY2)));
         HttpServletResponse response = mock(HttpServletResponse.class);
         assertTrue(realm.handleTokenExpiration(request, response));
         verify(response, never()).sendRedirect(anyString());

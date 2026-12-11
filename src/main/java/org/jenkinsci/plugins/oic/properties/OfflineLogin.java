@@ -102,8 +102,7 @@ public class OfflineLogin extends OidcProperty {
                 }
             }
         }
-        UsernamePasswordAuthenticationToken token =
-                new UsernamePasswordAuthenticationToken(user.getId(), "", grantedAuthorities);
+        UsernamePasswordAuthenticationToken token = new OfflineAuthenticationToken(user.getId(), grantedAuthorities);
         SecurityContextHolder.getContext().setAuthentication(token);
         SecurityListener.fireAuthenticated2(new OicUserDetails(user.getId(), grantedAuthorities));
         return Optional.of(token);
