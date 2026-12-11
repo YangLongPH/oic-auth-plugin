@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.User;
+import hudson.security.HudsonPrivateSecurityRealm;
 import hudson.security.SecurityRealm;
 import hudson.util.Secret;
 import java.util.List;
@@ -125,6 +126,24 @@ class OfflineLoginTest {
             ProviderHealth.setOverrideForTesting(false);
             page = wc.goTo("login");
             assertThat(page.asNormalizedText(), containsString("SSO is unavailable"));
+        }
+    }
+
+    @Test
+    void legacyJenkinsPasswordAccepted() throws Exception {
+        ProviderHealth.setOverrideForTesting(false);
+        // account of the former Jenkins own user database (keeps HudsonPrivateSecurityRealm.Details)
+        new HudsonPrivateSecurityRealm(false).createAccount("bob", "legacy-password-1");
+        assertEquals("bob", login("bob", "legacy-password-1").getName());
+        assertThrows(BadCredentialsException.class, () -> login("bob", "wrong-password-123"));
+    }
+
+    @Test
+    void loginPageExplainsFormWhenOfflineAllowedAnytime() throws Exception {
+        realm.getOfflineLogin().setOnlyWhenProviderDown(false);
+        ProviderHealth.setOverrideForTesting(true);
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            assertThat(wc.goTo("login").asNormalizedText(), containsString("SSO offline password"));
         }
     }
 

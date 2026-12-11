@@ -6,7 +6,12 @@
       <j:choose>
         <j:when test="${it.providerUp}">
           <a class="jenkins-button jenkins-button--primary" href="${ssoUrl}">${%logInWithSso}</a>
-          <div class="jenkins-!-text-color-secondary">${%formOnlyWhenDown}</div>
+          <div class="jenkins-!-text-color-secondary">
+            <j:choose>
+              <j:when test="${it.offlineAnytime}">${%formAnytime}</j:when>
+              <j:otherwise>${%formOnlyWhenDown}</j:otherwise>
+            </j:choose>
+          </div>
         </j:when>
         <j:otherwise>
           <div class="jenkins-alert jenkins-alert-warning">${%ssoDown}</div>
