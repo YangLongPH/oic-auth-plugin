@@ -1,7 +1,8 @@
 <?jelly escape-by-default='true'?>
 <j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
   <j:if test="${it.active}">
-    <link rel="stylesheet" href="${resURL}/plugin/oic-auth/css/login.css"/>
+    <!-- adjunct: served to anonymous users, unlike /plugin/oic-auth/ resources -->
+    <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.login"/>
     <j:set var="ssoUrl" value="${rootURL}/securityRealm/commenceLogin${from == null ? '' : '?from=' + h.urlEncode(from)}"/>
     <div class="oic-alt">
       <j:if test="${!it.providerUp}">

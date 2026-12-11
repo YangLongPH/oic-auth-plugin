@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.User;
+import hudson.security.FullControlOnceLoggedInAuthorizationStrategy;
 import hudson.security.HudsonPrivateSecurityRealm;
 import hudson.security.SecurityRealm;
 import hudson.util.Secret;
@@ -144,6 +145,24 @@ class OfflineLoginTest {
         ProviderHealth.setOverrideForTesting(true);
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
             assertThat(wc.goTo("login").asNormalizedText(), containsString("Set it on your profile"));
+        }
+    }
+
+    @Test
+    void loginPageStylesheetLoadsForAnonymous() throws Exception {
+        // anonymous users cannot read /plugin/oic-auth/ resources once security is on
+        j.jenkins.setAuthorizationStrategy(new FullControlOnceLoggedInAuthorizationStrategy());
+        ProviderHealth.setOverrideForTesting(true);
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = wc.goTo("login");
+            var link = page.getFirstByXPath("//link[contains(@href,'OicLoginFragment/login.css')]");
+            assertThat(String.valueOf(link), not(containsString("null")));
+            String href = ((org.htmlunit.html.HtmlLink) link).getHrefAttribute();
+            assertEquals(
+                    200,
+                    wc.getPage(j.getURL().toURI().resolve(href).toURL())
+                            .getWebResponse()
+                            .getStatusCode());
         }
     }
 
