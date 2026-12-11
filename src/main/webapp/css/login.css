@@ -1,0 +1,57 @@
+/* Alternative sign-in methods under the standard Jenkins login form (OicLoginFragment). */
+.oic-alt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.oic-alt__divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-color-secondary);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.oic-alt__divider::before,
+.oic-alt__divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--input-border, rgba(0, 0, 0, 0.15));
+}
+
+/* same size as the "Sign in" button of the form, secondary style */
+.oic-alt .jenkins-button {
+  width: 100%;
+  min-height: 0;
+  padding: 0.9rem 1rem;
+  font-size: 0.95rem;
+  line-height: normal;
+  justify-content: center;
+  gap: 0.5rem;
+}
+
+.oic-alt .jenkins-button svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex-shrink: 0;
+}
+
+.oic-alt__notice {
+  margin: 0;
+  padding: 0.7rem 0.9rem;
+  border: 1px solid rgba(230, 150, 0, 0.45);
+  border-radius: 10px;
+  background: rgba(255, 180, 0, 0.12);
+  font-size: 0.85rem;
+  line-height: 1.4;
+}
+
+.oic-alt__hint {
+  margin: 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-color-secondary);
+}

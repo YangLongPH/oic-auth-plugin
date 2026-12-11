@@ -143,7 +143,7 @@ class OfflineLoginTest {
         realm.getOfflineLogin().setOnlyWhenProviderDown(false);
         ProviderHealth.setOverrideForTesting(true);
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            assertThat(wc.goTo("login").asNormalizedText(), containsString("SSO offline password"));
+            assertThat(wc.goTo("login").asNormalizedText(), containsString("Set it on your profile"));
         }
     }
 
