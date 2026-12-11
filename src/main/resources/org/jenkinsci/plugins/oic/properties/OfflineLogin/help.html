@@ -1,0 +1,10 @@
+<div>
+  Keeps Jenkins usable while the OpenID provider is down.
+  <ul>
+    <li>The login page shows a username/password form and a "Log in with SSO" button.</li>
+    <li>Each user can set an offline password on their own configuration page while SSO works.
+      Only a BCrypt hash is stored. Offline logins get the groups of the user's last SSO login.</li>
+    <li>Logged-in users keep their session when their token cannot be refreshed because the provider is unreachable.
+      A provider that answers and rejects the token still ends the session.</li>
+  </ul>
+</div>
