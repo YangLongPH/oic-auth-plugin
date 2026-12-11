@@ -3,6 +3,7 @@ package org.jenkinsci.plugins.oic.properties;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.User;
+import hudson.security.HudsonPrivateSecurityRealm;
 import hudson.security.SecurityRealm;
 import java.util.ArrayList;
 import java.util.List;
@@ -74,12 +75,18 @@ public class OfflineLogin extends OidcProperty {
         }
         User user = User.getById(authentication.getPrincipal().toString(), false);
         OfflinePasswordProperty password = user == null ? null : user.getProperty(OfflinePasswordProperty.class);
-        if (password == null || !password.isSet()) {
+        // password of the former Jenkins own user database, kept by users created before SSO
+        HudsonPrivateSecurityRealm.Details legacy =
+                user == null ? null : user.getProperty(HudsonPrivateSecurityRealm.Details.class);
+        boolean hasOfflinePassword = password != null && password.isSet();
+        if (!hasOfflinePassword && legacy == null) {
             // not an offline user, let other properties (e.g. escape hatch) decide
             return Optional.empty();
         }
         randomWait(); // to slowdown brute forcing
-        if (!password.matches(String.valueOf(authentication.getCredentials()))) {
+        String candidate = String.valueOf(authentication.getCredentials());
+        if (!(hasOfflinePassword && password.matches(candidate))
+                && !(legacy != null && legacy.isPasswordCorrect(candidate))) {
             throw new BadCredentialsException("Wrong offline password for " + user.getId());
         }
         if (onlyWhenProviderDown && ProviderHealth.isUp()) {

@@ -36,6 +36,17 @@ public class OicLoginFragment extends FederatedLoginService {
         return ProviderHealth.isUp();
     }
 
+    /**
+     * @return {@code true} if the form above also accepts offline passwords while SSO works.
+     */
+    public boolean isOfflineAnytime() {
+        if (Jenkins.get().getSecurityRealm() instanceof OicSecurityRealm realm) {
+            var offlineLogin = realm.getOfflineLogin();
+            return offlineLogin != null && !offlineLogin.isOnlyWhenProviderDown();
+        }
+        return false;
+    }
+
     /** Never instantiated, required by {@link FederatedLoginService}. */
     public static class UnusedProperty extends FederatedLoginServiceUserProperty {
         protected UnusedProperty(Collection<String> identifiers) {
