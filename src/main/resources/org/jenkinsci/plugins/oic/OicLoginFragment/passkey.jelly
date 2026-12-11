@@ -1,0 +1,25 @@
+<?jelly escape-by-default='true'?>
+<!-- "Log in with a passkey" button, included in the alternative logins of loginFragment.jelly.
+     st:include sets the variable "from" to the including object, so the page to return to is read from the request. -->
+<j:jelly xmlns:j="jelly:core" xmlns:st="jelly:stapler">
+  <j:if test="${it.passkeyActive}">
+    <button type="button" id="oic-passkey-login" class="jenkins-button"
+            data-options-url="${rootURL}/federatedLoginService/oic-login/passkeyOptions"
+            data-login-url="${rootURL}/federatedLoginService/oic-login/passkeyLogin"
+            data-from="${request2.getParameter('from')}"
+            data-crumb-field="${h.getCrumbRequestField()}" data-crumb="${h.getCrumb(request2)}"
+            data-cancelled="${%cancelled}" data-failed="${%failed}">
+      <!-- passkey icon: person with a key -->
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
+           stroke-linejoin="round" aria-hidden="true">
+        <circle cx="9" cy="7" r="4"/>
+        <path d="M2 21v-1a6 6 0 0 1 9.5-4.9"/>
+        <circle cx="18" cy="12" r="2.5"/>
+        <path d="M18 14.5V21m0-3h2"/>
+      </svg>
+      ${%logInWithPasskey}
+    </button>
+    <!-- adjunct, not a plugin resource: anonymous users cannot read /plugin/oic-auth/ -->
+    <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.webauthn"/>
+  </j:if>
+</j:jelly>

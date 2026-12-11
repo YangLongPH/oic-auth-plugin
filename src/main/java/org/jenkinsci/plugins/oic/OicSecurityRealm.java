@@ -99,6 +99,7 @@ import org.jenkinsci.plugins.oic.properties.LoginQueryParameters;
 import org.jenkinsci.plugins.oic.properties.LogoutQueryParameters;
 import org.jenkinsci.plugins.oic.properties.OfflineAuthenticationToken;
 import org.jenkinsci.plugins.oic.properties.OfflineLogin;
+import org.jenkinsci.plugins.oic.properties.PasskeyLogin;
 import org.jenkinsci.plugins.oic.properties.Pkce;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
@@ -721,8 +722,8 @@ public class OicSecurityRealm extends SecurityRealm {
 
     @Override
     public String getLoginUrl() {
-        if (getOfflineLogin() != null) {
-            // standard login page: offline password form plus the SSO button (OicLoginFragment)
+        if (getOfflineLogin() != null || getPasskeyLogin() != null) {
+            // standard login page: offline password form plus the SSO and passkey buttons (OicLoginFragment)
             return "login";
         }
         // Login begins with our doCommenceLogin(String,String) method
@@ -733,6 +734,12 @@ public class OicSecurityRealm extends SecurityRealm {
     @Restricted(NoExternalUse.class)
     public OfflineLogin getOfflineLogin() {
         return properties.get(OfflineLogin.class);
+    }
+
+    @CheckForNull
+    @Restricted(NoExternalUse.class)
+    public PasskeyLogin getPasskeyLogin() {
+        return properties.get(PasskeyLogin.class);
     }
 
     /**

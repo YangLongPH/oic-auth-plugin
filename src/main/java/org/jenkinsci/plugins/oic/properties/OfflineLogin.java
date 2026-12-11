@@ -4,12 +4,8 @@ import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.User;
 import hudson.security.HudsonPrivateSecurityRealm;
-import hudson.security.SecurityRealm;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Optional;
 import java.util.Random;
-import jenkins.security.LastGrantedAuthoritiesProperty;
 import jenkins.security.SecurityListener;
 import org.jenkinsci.plugins.oic.Messages;
 import org.jenkinsci.plugins.oic.OfflinePasswordProperty;
@@ -22,7 +18,6 @@ import org.kohsuke.stapler.DataBoundSetter;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 /**
@@ -92,19 +87,9 @@ public class OfflineLogin extends OidcProperty {
         if (onlyWhenProviderDown && ProviderHealth.isUp()) {
             throw new BadCredentialsException(Messages.OfflineLogin_ProviderUp());
         }
-        List<GrantedAuthority> grantedAuthorities = new ArrayList<>();
-        grantedAuthorities.add(SecurityRealm.AUTHENTICATED_AUTHORITY2);
-        LastGrantedAuthoritiesProperty last = user.getProperty(LastGrantedAuthoritiesProperty.class);
-        if (last != null) {
-            for (GrantedAuthority authority : last.getAuthorities2()) {
-                if (!grantedAuthorities.contains(authority)) {
-                    grantedAuthorities.add(authority);
-                }
-            }
-        }
-        UsernamePasswordAuthenticationToken token = new OfflineAuthenticationToken(user.getId(), grantedAuthorities);
+        UsernamePasswordAuthenticationToken token = OfflineAuthenticationToken.withLastGroups(user);
         SecurityContextHolder.getContext().setAuthentication(token);
-        SecurityListener.fireAuthenticated2(new OicUserDetails(user.getId(), grantedAuthorities));
+        SecurityListener.fireAuthenticated2(new OicUserDetails(user.getId(), token.getAuthorities()));
         return Optional.of(token);
     }
 
