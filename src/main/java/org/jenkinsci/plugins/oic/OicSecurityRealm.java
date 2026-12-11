@@ -97,6 +97,7 @@ import org.jenkinsci.plugins.oic.properties.DisableTokenVerification;
 import org.jenkinsci.plugins.oic.properties.EscapeHatch;
 import org.jenkinsci.plugins.oic.properties.LoginQueryParameters;
 import org.jenkinsci.plugins.oic.properties.LogoutQueryParameters;
+import org.jenkinsci.plugins.oic.properties.OfflineLogin;
 import org.jenkinsci.plugins.oic.properties.Pkce;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.DoNotUse;
@@ -719,8 +720,28 @@ public class OicSecurityRealm extends SecurityRealm {
 
     @Override
     public String getLoginUrl() {
+        if (getOfflineLogin() != null) {
+            // standard login page: offline password form plus the SSO button (OicLoginFragment)
+            return "login";
+        }
         // Login begins with our doCommenceLogin(String,String) method
         return "securityRealm/commenceLogin";
+    }
+
+    @CheckForNull
+    @Restricted(NoExternalUse.class)
+    public OfflineLogin getOfflineLogin() {
+        return properties.get(OfflineLogin.class);
+    }
+
+    /**
+     * @return {@code true} if users should keep their session because the provider cannot be reached.
+     */
+    private boolean keepSessionWhileProviderDown() {
+        OfflineLogin offlineLogin = getOfflineLogin();
+        return offlineLogin != null
+                && offlineLogin.isKeepSessionWhenProviderDown()
+                && !ProviderHealth.isUp(serverConfiguration);
     }
 
     @Override
@@ -755,11 +776,21 @@ public class OicSecurityRealm extends SecurityRealm {
         return new SecurityComponents(new AuthenticationManager() {
             public Authentication authenticate(Authentication authentication) throws AuthenticationException {
                 if (authentication instanceof AnonymousAuthenticationToken) return authentication;
+                // a property rejecting the credentials must not prevent the next one (e.g. offline login after
+                // escape hatch) from accepting them
+                BadCredentialsException rejected = null;
                 for (var property : properties) {
-                    var authenticate = property.authenticate(authentication);
-                    if (authenticate.isPresent()) {
-                        return authenticate.get();
+                    try {
+                        var authenticate = property.authenticate(authentication);
+                        if (authenticate.isPresent()) {
+                            return authenticate.get();
+                        }
+                    } catch (BadCredentialsException e) {
+                        rejected = e;
                     }
+                }
+                if (rejected != null) {
+                    throw rejected;
                 }
                 throw new BadCredentialsException("Unexpected authentication type: " + authentication);
             }
@@ -802,7 +833,14 @@ public class OicSecurityRealm extends SecurityRealm {
      */
     @Restricted(DoNotUse.class) // stapler only
     public void doCommenceLogin(@QueryParameter String from, @Header("Referer") final String referer)
-            throws URISyntaxException {
+            throws URISyntaxException, IOException {
+
+        if (getOfflineLogin() != null && !ProviderHealth.isUp(serverConfiguration)) {
+            // provider is down: go back to the login page which offers the offline password form
+            Stapler.getCurrentResponse2()
+                    .sendRedirect2(ensureRootUrl() + "login" + (from != null ? "?from=" + Util.rawEncode(from) : ""));
+            return;
+        }
 
         OidcClient client = buildOidcClient();
         // add the extra params for the client...
@@ -1218,6 +1256,10 @@ public class OicSecurityRealm extends SecurityRealm {
         }
 
         if (isExpired(credentials)) {
+            if (keepSessionWhileProviderDown()) {
+                LOGGER.log(Level.FINE, "OpenID provider unreachable, keeping session of {0}", user.getId());
+                return true;
+            }
             if (canRefreshToken(credentials)) {
                 LOGGER.log(Level.FINEST, "Attempting to refresh credential for user: {0}", user.getId());
                 boolean retVal = refreshExpiredToken(user.getId(), credentials, httpRequest, httpResponse);
@@ -1367,6 +1409,14 @@ public class OicSecurityRealm extends SecurityRealm {
                 LOGGER.log(Level.FINE, "Failed to refresh expired token", e);
                 redirectToLoginUrl(httpRequest, httpResponse);
                 return false;
+            }
+            if (keepSessionWhileProviderDown()) {
+                LOGGER.log(
+                        Level.WARNING,
+                        "Failed to refresh expired token, OpenID provider unreachable, keeping session of "
+                                + expectedUsername,
+                        e);
+                return true;
             }
             LOGGER.log(Level.WARNING, "Failed to refresh expired token", e);
             httpResponse.sendError(
