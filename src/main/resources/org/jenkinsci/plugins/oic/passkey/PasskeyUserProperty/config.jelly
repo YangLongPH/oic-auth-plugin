@@ -1,0 +1,53 @@
+<?jelly escape-by-default='true'?>
+<!-- passkeys are added and deleted right away by passkey.js, not by saving the form -->
+<j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:i="jelly:fmt" xmlns:st="jelly:stapler">
+  <f:entry description="${%description}">
+    <div id="oic-passkeys" data-endpoint="${descriptor.endpoint}"
+         data-crumb-field="${h.getCrumbRequestField()}" data-crumb="${h.getCrumb(request2)}"
+         data-cancelled="${%cancelled}" data-failed="${%failed}" data-name-required="${%nameRequired}">
+      <j:choose>
+        <j:when test="${instance == null or empty(instance.passkeys)}">
+          <p class="jenkins-!-text-color-secondary">${%none}</p>
+        </j:when>
+        <j:otherwise>
+          <table class="jenkins-table jenkins-table--small">
+            <thead>
+              <tr>
+                <th>${%Name}</th>
+                <th>${%Created}</th>
+                <th>${%Last used}</th>
+                <th/>
+              </tr>
+            </thead>
+            <tbody>
+              <j:forEach var="passkey" items="${instance.passkeys}">
+                <tr class="oic-passkey">
+                  <td>${passkey.name}</td>
+                  <td><i:formatDate value="${passkey.created}" type="both" dateStyle="medium" timeStyle="short"/></td>
+                  <td>
+                    <j:choose>
+                      <j:when test="${passkey.lastUsed == null}">${%never}</j:when>
+                      <j:otherwise>
+                        <i:formatDate value="${passkey.lastUsed}" type="both" dateStyle="medium" timeStyle="short"/>
+                      </j:otherwise>
+                    </j:choose>
+                  </td>
+                  <td>
+                    <button type="button" class="jenkins-button jenkins-button--tertiary jenkins-!-destructive-color oic-passkey-delete"
+                            data-id="${passkey.credentialId}" data-confirm="${%confirmDelete(passkey.name)}">${%Delete}</button>
+                  </td>
+                </tr>
+              </j:forEach>
+            </tbody>
+          </table>
+        </j:otherwise>
+      </j:choose>
+      <div class="jenkins-!-margin-top-2" style="display: flex; gap: 0.5rem;">
+        <input type="text" class="jenkins-input oic-passkey-name" maxlength="64" autocomplete="off"
+               placeholder="${%namePlaceholder}" aria-label="${%Name}"/>
+        <button type="button" class="jenkins-button oic-passkey-add">${%Add a passkey}</button>
+      </div>
+    </div>
+    <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.webauthn"/>
+  </f:entry>
+</j:jelly>

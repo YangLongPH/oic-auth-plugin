@@ -8,3 +8,6 @@ target/
 /.apt_generated/
 
 .*.swp
+src/test/e2e/node_modules/
+src/test/e2e/test-results/
+src/test/e2e/playwright-report/
