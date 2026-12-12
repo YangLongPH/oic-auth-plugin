@@ -12,6 +12,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import hudson.model.User;
 import hudson.security.FullControlOnceLoggedInAuthorizationStrategy;
 import hudson.security.SecurityRealm;
+import hudson.util.Secret;
+import java.net.URI;
 import java.net.URL;
 import java.util.List;
 import jenkins.security.SecurityListener;
@@ -22,6 +24,7 @@ import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlPage;
+import org.jenkinsci.plugins.oic.OicCredentials;
 import org.jenkinsci.plugins.oic.ProviderHealth;
 import org.jenkinsci.plugins.oic.TestRealm;
 import org.jenkinsci.plugins.oic.properties.OfflineLogin;
@@ -284,6 +287,32 @@ class PasskeyLoginTest {
             j.jenkins.setCrumbIssuer(null);
             assertEquals(404, status(wc, "federatedLoginService/oic-login/passkeyOptions", null, ""));
         }
+    }
+
+    @Test
+    void logoutOfPasskeySessionStaysInJenkins() throws Exception {
+        TestRealm.Builder builder = new TestRealm.Builder("http://localhost:1/")
+                .WithAutomanualconfigure(true).WithLogout(Boolean.TRUE, "http://provider/logout");
+        builder.properties.add(new PasskeyLogin());
+        j.jenkins.setSecurityRealm(builder.build());
+        // token of an SSO session of alice elsewhere
+        alice.addProperty(new OicCredentials(
+                Secret.fromString("access"),
+                Secret.fromString("id"),
+                Secret.fromString("refresh"),
+                System.currentTimeMillis() + 3_600_000L));
+        register(authenticator, "Laptop");
+        try (JenkinsRule.WebClient wc = lenient(j.createWebClient())) {
+            assertEquals(200, logIn(wc, authenticator));
+            wc.getOptions().setRedirectEnabled(false);
+            Page page = wc.getPage(new URL(j.getURL(), "logout"));
+            assertEquals(302, page.getWebResponse().getStatusCode());
+            assertEquals(
+                    j.contextPath + "/login",
+                    URI.create(page.getWebResponse().getResponseHeaderValue("Location"))
+                            .getPath());
+        }
+        assertEquals("id", alice.getProperty(OicCredentials.class).getIdToken());
     }
 
     @Test

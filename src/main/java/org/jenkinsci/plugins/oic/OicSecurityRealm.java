@@ -1070,7 +1070,8 @@ public class OicSecurityRealm extends SecurityRealm {
 
         OicCredentials credentials = user.getProperty(OicCredentials.class);
 
-        if (credentials != null) {
+        // password or passkey session: the OIDC token of the user belongs to their SSO sessions, keep it
+        if (credentials != null && !(authentication instanceof OfflineAuthenticationToken)) {
             if (this.logoutFromOpenidProvider
                     && serverConfiguration.toProviderMetadata().getEndSessionEndpointURI() != null) {
                 // This ensures that token will be expired at the right time with API Key calls, but no refresh can be
@@ -1086,6 +1087,10 @@ public class OicSecurityRealm extends SecurityRealm {
 
     @Override
     public String getPostLogOutUrl2(StaplerRequest2 req, Authentication auth) {
+        if (auth instanceof OfflineAuthenticationToken) {
+            // password or passkey session: no session at the OpenID provider to end, back to the login page
+            return req.getContextPath() + "/" + getLoginUrl();
+        }
         Object idToken = req.getAttribute(ID_TOKEN_REQUEST_ATTRIBUTE);
         Object state = getStateAttribute();
         var openidLogoutEndpoint = maybeOpenIdLogoutEndpoint(
