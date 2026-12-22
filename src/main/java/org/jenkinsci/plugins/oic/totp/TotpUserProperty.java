@@ -67,6 +67,11 @@ public class TotpUserProperty extends UserProperty {
         this.enabledAt = enabledAt;
     }
 
+    /** Marks the time step of the code that confirmed the setup as used. */
+    private synchronized void setLastCounter(long lastCounter) {
+        this.lastCounter = lastCounter;
+    }
+
     /**
      * @return the property of a user who turned the second factor off.
      */
@@ -298,7 +303,7 @@ public class TotpUserProperty extends UserProperty {
             session.removeAttribute(PENDING);
             TotpUserProperty property =
                     new TotpUserProperty(Secret.fromString(pending.secret), System.currentTimeMillis());
-            property.lastCounter = counter;
+            property.setLastCounter(counter);
             List<String> codes = property.newRecoveryCodes();
             user.addProperty(property);
             codes(rsp, codes);
