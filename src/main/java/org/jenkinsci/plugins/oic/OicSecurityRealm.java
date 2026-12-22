@@ -759,7 +759,8 @@ public class OicSecurityRealm extends SecurityRealm {
 
     @Override
     public Filter createFilter(FilterConfig filterConfig) {
-        return new ChainedServletFilter2(super.createFilter(filterConfig), new Filter() {
+        // LoginRequestFilter first: the offline login reads the second factor code of the form
+        return new ChainedServletFilter2(new LoginRequestFilter(), super.createFilter(filterConfig), new Filter() {
             @Override
             public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain)
                     throws IOException, ServletException {

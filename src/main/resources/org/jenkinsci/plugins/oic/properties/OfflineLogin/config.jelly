@@ -6,4 +6,7 @@
   <f:entry field="keepSessionWhenProviderDown">
     <f:checkbox title="${%Keep sessions while the OpenID provider is unreachable}" default="true"/>
   </f:entry>
+  <f:entry field="requireTwoFactor">
+    <f:checkbox title="${%Require two-factor authentication for offline passwords}" default="false"/>
+  </f:entry>
 </j:jelly>
