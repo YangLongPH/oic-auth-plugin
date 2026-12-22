@@ -1,0 +1,13 @@
+<div>
+  Second factor of the offline password: a 6-digit code from an authenticator app (Google Authenticator,
+  Microsoft Authenticator, 1Password...), asked on a second page after the password. Users set it up on their
+  profile (Security → Two-factor authentication) and get recovery codes for a lost phone; an administrator can
+  turn it off for a user from that page.
+  <ul>
+    <li><b>Off</b>: nobody can set it up, existing setups are ignored.</li>
+    <li><b>Optional</b>: users who set it up enter a code, the others log in with their password only.</li>
+    <li><b>Required</b>: the offline password is refused for users who did not set it up (they have to do it while SSO works).</li>
+  </ul>
+  SSO logins and passkeys are not affected: the OpenID provider has its own policy, and a passkey already
+  checks the user on their device.
+</div>

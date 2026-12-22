@@ -6,6 +6,8 @@ import hudson.Util;
 import hudson.model.User;
 import hudson.security.FederatedLoginService;
 import hudson.security.FederatedLoginServiceUserProperty;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletRequestWrapper;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 import java.io.IOException;
@@ -16,8 +18,9 @@ import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.oic.passkey.PasskeyException;
 import org.jenkinsci.plugins.oic.passkey.PasskeyService;
 import org.jenkinsci.plugins.oic.properties.OfflineAuthenticationToken;
-import org.jenkinsci.plugins.oic.properties.OfflineLogin;
 import org.jenkinsci.plugins.oic.properties.OfflineLoginException;
+import org.jenkinsci.plugins.oic.totp.TotpUserProperty;
+import org.jenkinsci.plugins.oic.totp.TwoFactorLogin;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.QueryParameter;
@@ -38,6 +41,9 @@ import org.springframework.security.core.context.SecurityContextHolder;
 @Extension
 @Restricted(NoExternalUse.class)
 public class OicLoginFragment extends FederatedLoginService {
+
+    /** URL of the code page of a password login whose user has a second factor, relative to the Jenkins root. */
+    public static final String TWO_FACTOR_URL = "federatedLoginService/oic-login/twoFactor";
 
     @Override
     public String getUrlName() {
@@ -63,29 +69,9 @@ public class OicLoginFragment extends FederatedLoginService {
     }
 
     /**
-     * @return {@code true} if the login form gets a one-time code field (offline passwords may have a second factor).
-     */
-    public boolean isTwoFactorActive() {
-        return offlineLogin() != null;
-    }
-
-    /**
-     * @return {@code true} if every offline password login needs the one-time code.
-     */
-    public boolean isTwoFactorRequired() {
-        OfflineLogin offlineLogin = offlineLogin();
-        return offlineLogin != null && offlineLogin.isRequireTwoFactor();
-    }
-
-    @CheckForNull
-    private static OfflineLogin offlineLogin() {
-        return Jenkins.get().getSecurityRealm() instanceof OicSecurityRealm realm ? realm.getOfflineLogin() : null;
-    }
-
-    /**
      * @return why the last offline password login of this session was rejected, if it is worth telling the user
-     * (wrong second factor code...); {@code null} for a plain wrong password. Spring Security leaves the
-     * exception in the session when it redirects to the error page.
+     * (second factor required, SSO available...); {@code null} for a plain wrong password. Spring Security leaves
+     * the exception in the session when it redirects to the error page.
      */
     @CheckForNull
     public String getLoginError() {
@@ -93,6 +79,70 @@ public class OicLoginFragment extends FederatedLoginService {
         HttpSession session = req == null ? null : req.getSession(false);
         Object exception = session == null ? null : session.getAttribute("SPRING_SECURITY_LAST_EXCEPTION");
         return exception instanceof OfflineLoginException e ? e.getMessage() : null;
+    }
+
+    /**
+     * @return the password login waiting for its one-time code ({@code twoFactor.jelly}), {@code null} if none.
+     */
+    @CheckForNull
+    public TwoFactorLogin getTwoFactorLogin() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        return req == null ? null : TwoFactorLogin.get(req.getSession(false));
+    }
+
+    /**
+     * Second step of the password login: checks the one-time code (or recovery code) and opens the session.
+     * A wrong code goes back to the code page; too many wrong codes go back to the login form.
+     */
+    @RequirePOST
+    public void doTwoFactorVerify(StaplerRequest2 req, StaplerResponse2 rsp, @QueryParameter String code)
+            throws IOException {
+        HttpSession session = req.getSession(false);
+        TwoFactorLogin pending = TwoFactorLogin.get(session);
+        String loginUrl = req.getContextPath() + "/login";
+        if (pending == null) {
+            rsp.sendRedirect2(loginUrl);
+            return;
+        }
+        User user = User.getById(pending.getUserId(), false);
+        TotpUserProperty totp = user == null ? null : user.getProperty(TotpUserProperty.class);
+        boolean ok = totp != null && totp.verify(code);
+        if (user != null) {
+            user.save(); // used code
+        }
+        if (!ok) {
+            if (pending.failed()) {
+                rsp.sendRedirect2(req.getContextPath() + "/" + TWO_FACTOR_URL + "?error=1");
+            } else {
+                TwoFactorLogin.clear(session);
+                // shown on the login page by getLoginError()
+                session.setAttribute(
+                        "SPRING_SECURITY_LAST_EXCEPTION",
+                        new OfflineLoginException(Messages.OfflineLogin_TooManyCodes()));
+                rsp.sendRedirect2(req.getContextPath() + "/loginError");
+            }
+            return;
+        }
+        TwoFactorLogin.clear(session);
+        // new session against session fixation, as the core login does
+        session.invalidate();
+        req.getSession(true);
+        OfflineAuthenticationToken token = OfflineAuthenticationToken.withLastGroups(user);
+        SecurityContextHolder.getContext().setAuthentication(token);
+        SecurityListener.fireAuthenticated2(new OicUserDetails(user.getId(), token.getAuthorities()));
+        SecurityListener.fireLoggedIn(user.getId());
+        if (pending.isRememberMe()) {
+            // the remember-me service reads the checkbox of the login form from the request
+            HttpServletRequest withCheckbox = new HttpServletRequestWrapper(req) {
+                @Override
+                public String getParameter(String name) {
+                    return "remember_me".equals(name) ? "on" : super.getParameter(name);
+                }
+            };
+            Jenkins.get().getSecurityRealm().getSecurityComponents().rememberMe2.loginSuccess(withCheckbox, rsp, token);
+        }
+        String from = pending.getFrom();
+        rsp.sendRedirect2(from != null && Util.isSafeToRedirectTo(from) ? from : req.getContextPath() + "/");
     }
 
     /**

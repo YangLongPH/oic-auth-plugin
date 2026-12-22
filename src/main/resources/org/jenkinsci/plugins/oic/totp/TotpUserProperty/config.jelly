@@ -1,56 +1,100 @@
 <?jelly escape-by-default='true'?>
-<!-- the second factor is turned on and off right away by totp.js, not by saving the form -->
+<!-- Turned on and off right away by totp.js (not by saving the form): the secret has to be confirmed by a first code. -->
 <j:jelly xmlns:j="jelly:core" xmlns:f="/lib/form" xmlns:i="jelly:fmt" xmlns:st="jelly:stapler">
-  <f:entry description="${%description}">
-    <div id="oic-totp" data-endpoint="${descriptor.endpoint}"
+  <j:set var="enabled" value="${instance != null and instance.enabled}"/>
+  <f:entry>
+    <div id="oic-totp" class="oic-totp" data-endpoint="${descriptor.endpoint}"
          data-crumb-field="${h.getCrumbRequestField()}" data-crumb="${h.getCrumb(request2)}"
-         data-failed="${%failed}" data-code-required="${%codeRequired}" data-confirm-disable="${%confirmDisable}">
+         data-failed="${%failed}" data-code-required="${%codeRequired}" data-confirm-disable="${%confirmDisable}"
+         data-copied="${%copied}" data-copy="${%Copy}">
+
+      <!-- status -->
+      <div class="oic-totp__status">
+        <span class="oic-totp__badge ${enabled ? 'oic-totp__badge--on' : ''}">
+          <j:choose>
+            <j:when test="${enabled}">${%on}</j:when>
+            <j:otherwise>${%off}</j:otherwise>
+          </j:choose>
+        </span>
+        <div class="oic-totp__summary">
+          <j:choose>
+            <j:when test="${enabled}">
+              ${%onSince} <i:formatDate value="${instance.enabledAt}" type="both" dateStyle="medium" timeStyle="short"/>
+              · ${%codesLeft(instance.recoveryCodesLeft)}
+            </j:when>
+            <j:otherwise>${%description}</j:otherwise>
+          </j:choose>
+        </div>
+      </div>
+
       <j:choose>
-        <j:when test="${instance == null or !instance.enabled}">
-          <p class="jenkins-!-text-color-secondary">${%off}</p>
-          <j:if test="${descriptor.owner}">
+        <!-- not set up: the owner can start -->
+        <j:when test="${!enabled and descriptor.owner}">
+          <div class="oic-totp__actions oic-totp__start">
             <button type="button" class="jenkins-button jenkins-button--primary oic-totp-setup">${%Set up}</button>
-            <div class="oic-totp-pending" hidden="hidden">
-              <p>${%scan}</p>
-              <div class="oic-totp-qr" style="display: inline-block; padding: 8px; background: #fff; border-radius: 8px;"></div>
-              <p class="jenkins-!-text-color-secondary">${%manual} <code class="oic-totp-secret"></code></p>
-              <div style="display: flex; gap: 0.5rem;">
-                <input type="text" class="jenkins-input oic-totp-code" inputmode="numeric" autocomplete="one-time-code"
-                       maxlength="6" placeholder="${%codePlaceholder}" aria-label="${%codePlaceholder}" style="max-width: 12rem;"/>
-                <button type="button" class="jenkins-button jenkins-button--primary oic-totp-enable">${%Turn on}</button>
+          </div>
+          <div class="oic-totp__setup" hidden="hidden">
+            <div class="oic-totp__step">
+              <div class="oic-totp__step-number">1</div>
+              <div class="oic-totp__step-body">
+                <div class="oic-totp__step-title">${%step1}</div>
+                <div class="oic-totp__qr-row">
+                  <div class="oic-totp__qr" aria-label="QR code"></div>
+                  <div class="oic-totp__manual">
+                    <div class="oic-totp__manual-title">${%manual}</div>
+                    <code class="oic-totp__secret"></code>
+                    <button type="button" class="jenkins-button jenkins-button--tertiary oic-totp-copy-secret">${%Copy}</button>
+                  </div>
+                </div>
               </div>
             </div>
-          </j:if>
-        </j:when>
-        <j:otherwise>
-          <p>
-            ${%on} <i:formatDate value="${instance.enabledAt}" type="both" dateStyle="medium" timeStyle="short"/>.
-            ${%codesLeft(instance.recoveryCodesLeft)}
-          </p>
-          <j:choose>
-            <j:when test="${descriptor.owner}">
-              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-                <input type="text" class="jenkins-input oic-totp-code" autocomplete="one-time-code"
-                       placeholder="${%codeOrRecoveryPlaceholder}" aria-label="${%codeOrRecoveryPlaceholder}" style="max-width: 16rem;"/>
-                <button type="button" class="jenkins-button oic-totp-recovery">${%New recovery codes}</button>
-                <button type="button" class="jenkins-button jenkins-button--tertiary jenkins-!-destructive-color oic-totp-disable">${%Turn off}</button>
+            <div class="oic-totp__step">
+              <div class="oic-totp__step-number">2</div>
+              <div class="oic-totp__step-body">
+                <div class="oic-totp__step-title">${%step2}</div>
+                <div class="oic-totp__code-row">
+                  <input type="text" class="jenkins-input oic-totp__code oic-totp-code" inputmode="numeric" autocomplete="one-time-code"
+                         maxlength="6" placeholder="000000" aria-label="${%codePlaceholder}"/>
+                  <button type="button" class="jenkins-button jenkins-button--primary oic-totp-enable">${%Turn on}</button>
+                </div>
               </div>
-            </j:when>
-            <j:when test="${descriptor.administrator}">
-              <button type="button" class="jenkins-button jenkins-!-destructive-color oic-totp-disable" data-admin="true">${%Turn off (administrator)}</button>
-            </j:when>
-          </j:choose>
-        </j:otherwise>
+            </div>
+          </div>
+        </j:when>
+        <!-- set up: the owner manages it with a code, an administrator can turn it off for a locked-out user -->
+        <j:when test="${enabled and descriptor.owner}">
+          <div class="oic-totp__manage">
+            <div class="oic-totp__manage-title">${%manage}</div>
+            <div class="oic-totp__code-row">
+              <input type="text" class="jenkins-input oic-totp__code oic-totp__code--wide oic-totp-code" autocomplete="one-time-code"
+                     placeholder="${%codeOrRecoveryPlaceholder}" aria-label="${%codeOrRecoveryPlaceholder}"/>
+              <button type="button" class="jenkins-button oic-totp-recovery">${%New recovery codes}</button>
+              <button type="button" class="jenkins-button jenkins-button--tertiary jenkins-!-destructive-color oic-totp-disable">${%Turn off}</button>
+            </div>
+          </div>
+        </j:when>
+        <j:when test="${enabled and descriptor.administrator}">
+          <div class="oic-totp__actions">
+            <button type="button" class="jenkins-button jenkins-!-destructive-color oic-totp-disable" data-admin="true">${%Turn off (administrator)}</button>
+            <span class="oic-totp__muted">${%adminHint}</span>
+          </div>
+        </j:when>
       </j:choose>
-      <div class="oic-totp-codes" hidden="hidden">
-        <p>${%recovery}</p>
-        <pre class="oic-totp-list" style="display: inline-block; padding: 0.75rem 1rem; font-size: 1rem; line-height: 1.6;"></pre>
-        <div>
+
+      <!-- recovery codes, shown once after the setup or a renewal -->
+      <div class="oic-totp__codes" hidden="hidden">
+        <div class="oic-totp__codes-title">${%recoveryTitle}</div>
+        <p class="oic-totp__muted">${%recovery}</p>
+        <ul class="oic-totp__code-list"></ul>
+        <div class="oic-totp__actions">
+          <button type="button" class="jenkins-button oic-totp-copy-codes">${%Copy}</button>
+          <button type="button" class="jenkins-button oic-totp-download-codes">${%Download}</button>
           <button type="button" class="jenkins-button jenkins-button--primary oic-totp-done">${%Done}</button>
         </div>
       </div>
     </div>
-    <st:adjunct includes="org.jenkinsci.plugins.oic.totp.TotpUserProperty.qrcode"/>
     <st:adjunct includes="org.jenkinsci.plugins.oic.totp.TotpUserProperty.totp"/>
+    <st:adjunct includes="org.jenkinsci.plugins.oic.totp.TotpUserProperty.qrcode"/>
+    <st:adjunct includes="org.jenkinsci.plugins.oic.totp.TotpUserProperty.totp-script"/>
   </f:entry>
 </j:jelly>

@@ -1,0 +1,69 @@
+<?jelly escape-by-default='true'?>
+<!-- Second step of a password login for users with a second factor: the one-time code.
+     Same look as the core login page (jenkins/model/Jenkins/login.jelly). -->
+<j:jelly xmlns:j="jelly:core" xmlns:x="jelly:xml" xmlns:st="jelly:stapler" xmlns:l="/lib/layout">
+  <j:set var="pending" value="${it.twoFactorLogin}"/>
+  <j:choose>
+    <j:when test="${pending == null}">
+      <!-- nothing pending (expired, or opened by hand): back to the login form -->
+      <st:redirect url="${request2.contextPath}/login"/>
+    </j:when>
+    <j:otherwise>
+      <l:view contentType="text/html;charset=UTF-8">
+        <st:setHeader name="Expires" value="0"/>
+        <st:setHeader name="Cache-Control" value="no-cache,no-store,must-revalidate"/>
+        ${h.initPageVariables(context)}
+        <x:doctype name="html"/>
+        <j:set var="error" value="${request2.getParameter('error') != null}"/>
+        <j:set var="simpleDecorator" value="${h.simplePageDecorator}"/>
+        <j:set var="simpleDecorators" value="${h.simplePageDecorators}"/>
+        <html lang="${request2.getLocale().toLanguageTag()}">
+          <head data-rooturl="${rootURL}" data-resurl="${resURL}" data-imagesurl="${imagesURL}" resURL="${resURL}">
+            <title>${%title} [Jenkins]</title>
+            <meta name="ROBOTS" content="NOFOLLOW"/>
+            <meta name="viewport" content="width=device-width, initial-scale=1"/>
+            <st:include it="${simpleDecorator}" page="simple-head.jelly"/>
+          </head>
+          <body class="app-sign-in-register">
+            <st:include it="${simpleDecorator}" page="simple-branding.jelly"/>
+            <main id="main-panel" class="app-sign-in-register__content">
+              <div class="app-sign-in-register__content-inner">
+                <h1>${%title}</h1>
+                <st:include it="${simpleDecorator}" page="simple-header.jelly"/>
+                <form name="twoFactor" method="post" action="${rootURL}/federatedLoginService/oic-login/twoFactorVerify">
+                  <j:if test="${error}">
+                    <div class="app-sign-in-register__error">
+                      ${%wrongCode(pending.attemptsLeft)}
+                    </div>
+                  </j:if>
+                  <p class="oic-2fa__intro">
+                    <strong>${pending.userId}</strong><br/>
+                    ${%intro}
+                  </p>
+                  <div>
+                    <label class="app-sign-in-register__form-label" for="code">${%code}</label>
+                    <input class="jenkins-input ${error ? 'jenkins-input--error' : ''}" type="text" name="code" id="code"
+                           inputmode="numeric" autocomplete="one-time-code" autocorrect="off" autocapitalize="off"
+                           spellcheck="false" autofocus="autofocus"/>
+                  </div>
+                  <input type="hidden" name="${h.getCrumbRequestField()}" value="${h.getCrumb(request2)}"/>
+                  <button type="submit" name="Submit" class="jenkins-button jenkins-button--primary">${%verify}</button>
+                  <div class="app-sign-in-register__switcher">
+                    <a href="${rootURL}/login">${%back}</a>
+                  </div>
+                </form>
+                <p class="oic-2fa__hint">${%recoveryHint}</p>
+                <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.login"/>
+                <div class="footer">
+                  <j:forEach var="decorator" items="${simpleDecorators}">
+                    <st:include it="${decorator}" page="simple-footer.jelly" optional="true"/>
+                  </j:forEach>
+                </div>
+              </div>
+            </main>
+          </body>
+        </html>
+      </l:view>
+    </j:otherwise>
+  </j:choose>
+</j:jelly>
