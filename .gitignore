@@ -11,3 +11,4 @@ target/
 src/test/e2e/node_modules/
 src/test/e2e/test-results/
 src/test/e2e/playwright-report/
+src/test/e2e/screenshots/

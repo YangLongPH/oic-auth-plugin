@@ -214,7 +214,8 @@ public class TotpUserProperty extends UserProperty {
 
         @Override
         public boolean isEnabled() {
-            return offlineLogin() != null;
+            OfflineLogin offlineLogin = offlineLogin();
+            return offlineLogin != null && offlineLogin.isTwoFactorEnabled();
         }
 
         @NonNull
@@ -387,7 +388,8 @@ public class TotpUserProperty extends UserProperty {
         @CheckForNull
         private static User ownUser(StaplerRequest2 req, StaplerResponse2 rsp) throws IOException {
             User user = req.findAncestorObject(User.class);
-            if (user == null || offlineLogin() == null) {
+            OfflineLogin offlineLogin = offlineLogin();
+            if (user == null || offlineLogin == null || !offlineLogin.isTwoFactorEnabled()) {
                 rsp.sendError(HttpServletResponse.SC_NOT_FOUND);
                 return null;
             }

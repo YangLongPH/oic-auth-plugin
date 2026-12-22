@@ -1,0 +1,205 @@
+/* Two-factor authentication section of the account page (TotpUserProperty) */
+.oic-totp [hidden] {
+  display: none !important; /* the flex displays below must not override the hidden attribute */
+}
+
+.oic-totp {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 44rem;
+}
+
+.oic-totp__status {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.oic-totp__badge {
+  flex-shrink: 0;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--light-grey, rgba(0, 0, 0, 0.08));
+  color: var(--text-color-secondary);
+}
+
+.oic-totp__badge--on {
+  background: var(--success-color, #1ea64b);
+  color: #fff;
+}
+
+.oic-totp__summary {
+  line-height: 1.5;
+  color: var(--text-color-secondary);
+}
+
+.oic-totp__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.oic-totp__muted {
+  font-size: 0.85rem;
+  color: var(--text-color-secondary);
+}
+
+/* setup: two numbered steps */
+.oic-totp__setup {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--input-border, rgba(0, 0, 0, 0.15));
+  border-radius: 10px;
+  background: var(--card-background, transparent);
+}
+
+.oic-totp__step {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.oic-totp__step-number {
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--accent-color, #0b6aa2);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.oic-totp__step-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.oic-totp__step-title {
+  font-weight: 600;
+  margin-bottom: 0.5rem;
+  line-height: 1.6rem;
+}
+
+.oic-totp__qr-row {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.oic-totp__qr {
+  flex-shrink: 0;
+  width: 168px;
+  height: 168px;
+  padding: 8px;
+  box-sizing: content-box;
+  background: #fff;
+  border: 1px solid var(--input-border, rgba(0, 0, 0, 0.15));
+  border-radius: 8px;
+}
+
+.oic-totp__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.oic-totp__manual {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.oic-totp__manual-title {
+  font-size: 0.85rem;
+  color: var(--text-color-secondary);
+}
+
+.oic-totp__secret {
+  font-family: var(--font-family-mono, monospace);
+  font-size: 0.95rem;
+  letter-spacing: 0.05em;
+  word-break: break-all;
+  padding: 0.4rem 0.6rem;
+  border-radius: 6px;
+  background: var(--light-grey, rgba(0, 0, 0, 0.06));
+}
+
+.oic-totp__code-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* the code input: short, big digits */
+.oic-totp .oic-totp__code {
+  width: 9rem;
+  font-family: var(--font-family-mono, monospace);
+  font-size: 1.1rem;
+  letter-spacing: 0.25em;
+  text-align: center;
+}
+
+.oic-totp .oic-totp__code--wide {
+  width: 17rem;
+  font-size: 1rem;
+  letter-spacing: 0.08em;
+  text-align: left;
+}
+
+.oic-totp__manage-title {
+  margin-bottom: 0.5rem;
+  color: var(--text-color-secondary);
+}
+
+/* recovery codes, shown once */
+.oic-totp__codes {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--warning-color, #e69600);
+  border-radius: 10px;
+  background: rgba(255, 180, 0, 0.08);
+}
+
+.oic-totp__codes-title {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.oic-totp__code-list {
+  list-style: none;
+  margin: 0.75rem 0 1rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem 1.5rem;
+  max-width: 24rem;
+  font-family: var(--font-family-mono, monospace);
+  font-size: 1rem;
+  letter-spacing: 0.05em;
+}
+
+.oic-totp__code-list li {
+  padding: 0.3rem 0.6rem;
+  border-radius: 6px;
+  background: var(--card-background, #fff);
+  border: 1px solid var(--input-border, rgba(0, 0, 0, 0.1));
+}
+
+.oic-totp-error {
+  flex-basis: 100%;
+  font-size: 0.85rem;
+}

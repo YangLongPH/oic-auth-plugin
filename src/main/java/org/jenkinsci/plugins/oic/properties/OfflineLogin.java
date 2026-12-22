@@ -1,24 +1,26 @@
 package org.jenkinsci.plugins.oic.properties;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import edu.umd.cs.findbugs.annotations.NonNull;
 import hudson.Extension;
 import hudson.model.User;
 import hudson.security.HudsonPrivateSecurityRealm;
-import java.io.IOException;
+import hudson.util.ListBoxModel;
 import java.util.Optional;
 import java.util.Random;
 import jenkins.security.SecurityListener;
 import org.jenkinsci.plugins.oic.LoginRequestFilter;
 import org.jenkinsci.plugins.oic.Messages;
 import org.jenkinsci.plugins.oic.OfflinePasswordProperty;
+import org.jenkinsci.plugins.oic.OicLoginFragment;
 import org.jenkinsci.plugins.oic.OicUserDetails;
 import org.jenkinsci.plugins.oic.OidcProperty;
 import org.jenkinsci.plugins.oic.OidcPropertyDescriptor;
 import org.jenkinsci.plugins.oic.ProviderHealth;
 import org.jenkinsci.plugins.oic.totp.TotpUserProperty;
+import org.jenkinsci.plugins.oic.totp.TwoFactorLogin;
 import org.kohsuke.stapler.DataBoundConstructor;
 import org.kohsuke.stapler.DataBoundSetter;
-import org.springframework.security.authentication.AuthenticationServiceException;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -28,22 +30,41 @@ import org.springframework.security.core.context.SecurityContextHolder;
  * Lets Jenkins keep working while the OpenID provider is down:
  * users log in with their own offline password and get the groups of their last SSO login,
  * and already logged-in users keep their session instead of being sent to the dead provider.
- * Users who set up a second factor ({@link TotpUserProperty}) also enter a one-time code;
- * {@link #isRequireTwoFactor()} makes it mandatory.
+ * With {@link #getTwoFactor()} on, users who set up a second factor ({@link TotpUserProperty}) enter a one-time
+ * code on a second page after their password; {@link #TWO_FACTOR_REQUIRED} refuses users without one.
  */
 public class OfflineLogin extends OidcProperty {
 
-    /** Name of the one-time code field of the login form (added by {@code otp.js}). */
-    public static final String CODE_PARAMETER = "j_otp";
+    /** Users cannot set up a second factor. */
+    public static final String TWO_FACTOR_OFF = "off";
+    /** Users may set up a second factor, it is checked once set up. */
+    public static final String TWO_FACTOR_OPTIONAL = "optional";
+    /** The offline password only works with a second factor. */
+    public static final String TWO_FACTOR_REQUIRED = "required";
 
     private boolean onlyWhenProviderDown = true;
 
     private boolean keepSessionWhenProviderDown = true;
 
-    private boolean requireTwoFactor;
+    private String twoFactor = TWO_FACTOR_OPTIONAL;
+
+    /** @deprecated replaced by {@link #twoFactor}, read from older configurations */
+    @Deprecated
+    private Boolean requireTwoFactor;
 
     @DataBoundConstructor
     public OfflineLogin() {}
+
+    protected Object readResolve() {
+        if (requireTwoFactor != null) {
+            twoFactor = requireTwoFactor ? TWO_FACTOR_REQUIRED : TWO_FACTOR_OPTIONAL;
+            requireTwoFactor = null;
+        }
+        if (twoFactor == null) {
+            twoFactor = TWO_FACTOR_OPTIONAL;
+        }
+        return this;
+    }
 
     public boolean isOnlyWhenProviderDown() {
         return onlyWhenProviderDown;
@@ -63,13 +84,30 @@ public class OfflineLogin extends OidcProperty {
         this.keepSessionWhenProviderDown = keepSessionWhenProviderDown;
     }
 
-    public boolean isRequireTwoFactor() {
-        return requireTwoFactor;
+    @NonNull
+    public String getTwoFactor() {
+        return twoFactor;
     }
 
     @DataBoundSetter
-    public void setRequireTwoFactor(boolean requireTwoFactor) {
-        this.requireTwoFactor = requireTwoFactor;
+    public void setTwoFactor(@CheckForNull String twoFactor) {
+        this.twoFactor = TWO_FACTOR_OFF.equals(twoFactor) || TWO_FACTOR_REQUIRED.equals(twoFactor)
+                ? twoFactor
+                : TWO_FACTOR_OPTIONAL;
+    }
+
+    /**
+     * @return {@code true} if users may have a second factor.
+     */
+    public boolean isTwoFactorEnabled() {
+        return !TWO_FACTOR_OFF.equals(twoFactor);
+    }
+
+    /**
+     * @return {@code true} if the offline password is refused without a second factor.
+     */
+    public boolean isRequireTwoFactor() {
+        return TWO_FACTOR_REQUIRED.equals(twoFactor);
     }
 
     private static final Random RANDOM = new Random();
@@ -104,10 +142,10 @@ public class OfflineLogin extends OidcProperty {
                 && !(legacy != null && legacy.isPasswordCorrect(candidate))) {
             throw new BadCredentialsException("Wrong offline password for " + user.getId());
         }
-        checkSecondFactor(user);
         if (onlyWhenProviderDown && ProviderHealth.isUp()) {
             throw new OfflineLoginException(Messages.OfflineLogin_ProviderUp());
         }
+        checkSecondFactor(user);
         UsernamePasswordAuthenticationToken token = OfflineAuthenticationToken.withLastGroups(user);
         SecurityContextHolder.getContext().setAuthentication(token);
         SecurityListener.fireAuthenticated2(new OicUserDetails(user.getId(), token.getAuthorities()));
@@ -115,26 +153,30 @@ public class OfflineLogin extends OidcProperty {
     }
 
     /**
-     * Checks the one-time code of the login form for users who set up a second factor.
+     * Sends users who set up a second factor to the code page: the password is right, the login goes on there
+     * ({@link org.jenkinsci.plugins.oic.OicLoginFragment#doTwoFactorVerify}).
      */
     private void checkSecondFactor(@NonNull User user) {
+        if (!isTwoFactorEnabled()) {
+            return;
+        }
         TotpUserProperty totp = user.getProperty(TotpUserProperty.class);
         if (totp == null || !totp.isEnabled()) {
-            if (requireTwoFactor) {
+            if (isRequireTwoFactor()) {
                 throw new OfflineLoginException(Messages.OfflineLogin_TwoFactorRequired());
             }
             return;
         }
         var request = LoginRequestFilter.current();
-        boolean ok = totp.verify(request == null ? null : request.getParameter(CODE_PARAMETER));
-        try {
-            user.save(); // used code
-        } catch (IOException e) {
-            throw new AuthenticationServiceException("Could not save " + user.getId(), e);
+        if (request == null || request.getParameter("j_password") == null) {
+            // not the login form (e.g. basic authentication): no second step possible
+            throw new OfflineLoginException(Messages.OfflineLogin_TwoFactorFormOnly());
         }
-        if (!ok) {
-            throw new OfflineLoginException(Messages.OfflineLogin_BadCode());
-        }
+        TwoFactorLogin.start(request, user.getId());
+        request.setAttribute(
+                LoginRequestFilter.REDIRECT_ATTRIBUTE,
+                request.getContextPath() + "/" + OicLoginFragment.TWO_FACTOR_URL);
+        throw new OfflineLoginException(Messages.OfflineLogin_TwoFactorPending());
     }
 
     @Extension
@@ -143,6 +185,14 @@ public class OfflineLogin extends OidcProperty {
         @Override
         public String getDisplayName() {
             return Messages.OfflineLogin_DisplayName();
+        }
+
+        public ListBoxModel doFillTwoFactorItems() {
+            ListBoxModel items = new ListBoxModel();
+            items.add(Messages.OfflineLogin_TwoFactorOff(), TWO_FACTOR_OFF);
+            items.add(Messages.OfflineLogin_TwoFactorOptional(), TWO_FACTOR_OPTIONAL);
+            items.add(Messages.OfflineLogin_TwoFactorRequired_Option(), TWO_FACTOR_REQUIRED);
+            return items;
         }
     }
 }

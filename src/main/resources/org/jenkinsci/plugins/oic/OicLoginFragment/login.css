@@ -55,3 +55,16 @@
   font-size: 0.8rem;
   color: var(--text-color-secondary);
 }
+
+/* code page of the two-step login (twoFactor.jelly) */
+.oic-2fa__intro {
+  margin: 0 0 1rem;
+  line-height: 1.5;
+}
+
+.oic-2fa__hint {
+  margin: 1.5rem 0 0;
+  text-align: center;
+  font-size: 0.8rem;
+  color: var(--text-color-secondary);
+}

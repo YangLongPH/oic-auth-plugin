@@ -2,10 +2,12 @@ package org.jenkinsci.plugins.oic.totp;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import hudson.model.User;
@@ -18,9 +20,9 @@ import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebRequest;
 import org.htmlunit.html.HtmlForm;
-import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.jenkinsci.plugins.oic.OfflinePasswordProperty;
+import org.jenkinsci.plugins.oic.OicLoginFragment;
 import org.jenkinsci.plugins.oic.ProviderHealth;
 import org.jenkinsci.plugins.oic.TestRealm;
 import org.jenkinsci.plugins.oic.properties.EscapeHatch;
@@ -81,18 +83,22 @@ class TwoFactorLoginTest {
         return Totp.code(Totp.decodeBase32(secret), Totp.counter(System.currentTimeMillis() / 1000) + stepsFromNow);
     }
 
-    /** Submits the login form of the login page, with the code field that otp.js moves into the form. */
-    private HtmlPage logIn(JenkinsRule.WebClient wc, String user, String password, String code) throws Exception {
+    /** Submits the password form of the login page, returns the page that follows (code page, error or target). */
+    private HtmlPage logIn(JenkinsRule.WebClient wc, String user, String password) throws Exception {
         wc.setThrowExceptionOnFailingStatusCode(false);
         HtmlPage page = wc.goTo("login");
         HtmlForm form = page.getFormByName("login");
+        assertNull(form.getFirstByXPath(".//input[@name='j_otp']"), "no code field on the password form");
         form.getInputByName("j_username").setValue(user);
         form.getInputByName("j_password").setValue(password);
-        HtmlInput otp = form.getInputByName(OfflineLogin.CODE_PARAMETER);
-        assertNotNull(otp, "code field inside the login form");
-        if (code != null) {
-            otp.setValue(code);
-        }
+        return form.getButtonByName("Submit").click();
+    }
+
+    /** Submits the one-time code on the code page. */
+    private HtmlPage enterCode(HtmlPage codePage, String code) throws Exception {
+        assertThat(codePage.getUrl().getPath(), endsWith("/" + OicLoginFragment.TWO_FACTOR_URL));
+        HtmlForm form = codePage.getFormByName("twoFactor");
+        form.getInputByName("code").setValue(code);
         return form.getButtonByName("Submit").click();
     }
 
@@ -109,32 +115,59 @@ class TwoFactorLoginTest {
     }
 
     @Test
-    void codeFieldIsInsideLoginForm() throws Exception {
+    void passwordThenCodeOnASecondPage() throws Exception {
+        enroll();
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = wc.goTo("login");
-            HtmlInput otp = page.getFormByName("login").getInputByName(OfflineLogin.CODE_PARAMETER);
-            assertThat(otp.getAttribute("placeholder"), containsString("leave empty if not set up"));
-            // adjunct scripts load for anonymous users
-            assertThat(page.asXml(), containsString("OicLoginFragment/otp.js"));
+            HtmlPage codePage = logIn(wc, "alice", PASSWORD);
+            assertThat(codePage.getUrl().getPath(), endsWith("/" + OicLoginFragment.TWO_FACTOR_URL));
+            assertThat(codePage.asNormalizedText(), containsString("alice"));
+            assertEquals("anonymous", whoAmI(wc), "the password alone does not log in");
+            enterCode(wc.goTo(OicLoginFragment.TWO_FACTOR_URL), code());
+            assertEquals("alice", whoAmI(wc));
         }
     }
 
     @Test
-    void loginNeedsTheCodeOnceEnrolled() throws Exception {
+    void wrongCodeStaysOnTheCodePage() throws Exception {
         enroll();
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = logIn(wc, "alice", PASSWORD, null);
-            assertEquals(401, page.getWebResponse().getStatusCode());
-            assertThat(page.asNormalizedText(), containsString("Wrong two-factor code"));
+            HtmlPage page = enterCode(logIn(wc, "alice", PASSWORD), code(-5));
+            assertThat(page.getUrl().getPath(), endsWith("/" + OicLoginFragment.TWO_FACTOR_URL));
+            assertThat(page.asNormalizedText(), containsString("Wrong code. 4 attempts left."));
             assertEquals("anonymous", whoAmI(wc));
-        }
-        try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code(-5));
-            assertEquals("anonymous", whoAmI(wc));
-        }
-        try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code());
+            // the right code still works afterwards
+            enterCode(page, code());
             assertEquals("alice", whoAmI(wc));
+        }
+    }
+
+    @Test
+    void tooManyWrongCodesGoBackToTheLoginForm() throws Exception {
+        enroll();
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            HtmlPage page = logIn(wc, "alice", PASSWORD);
+            for (int i = 0; i < TwoFactorLogin.MAX_ATTEMPTS; i++) {
+                page = enterCode(page, code(-5));
+            }
+            assertThat(page.getUrl().getPath(), not(endsWith("/" + OicLoginFragment.TWO_FACTOR_URL)));
+            assertThat(page.asNormalizedText(), containsString("Too many wrong two-factor codes"));
+            assertNotNull(page.getFormByName("login"));
+            // the pending login is gone: the code page sends back to the form
+            assertThat(wc.goTo(OicLoginFragment.TWO_FACTOR_URL).getUrl().getPath(), endsWith("/login"));
+            assertEquals("anonymous", whoAmI(wc));
+        }
+    }
+
+    @Test
+    void codePageWithoutPendingLoginRedirectsToLogin() throws Exception {
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            assertThat(wc.goTo(OicLoginFragment.TWO_FACTOR_URL).getUrl().getPath(), endsWith("/login"));
+            // the verify endpoint needs the crumb of the code page
+            assertEquals(
+                    403,
+                    post(wc, OicLoginFragment.TWO_FACTOR_URL + "Verify?code=123456")
+                            .getWebResponse()
+                            .getStatusCode());
         }
     }
 
@@ -143,16 +176,15 @@ class TwoFactorLoginTest {
         enroll();
         String code = code();
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code);
+            enterCode(logIn(wc, "alice", PASSWORD), code);
             assertEquals("alice", whoAmI(wc));
         }
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code);
+            HtmlPage page = enterCode(logIn(wc, "alice", PASSWORD), code);
+            assertThat(page.asNormalizedText(), containsString("Wrong code"));
             assertEquals("anonymous", whoAmI(wc));
-        }
-        // the next step still works
-        try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code(1));
+            // the next step still works
+            enterCode(page, code(1));
             assertEquals("alice", whoAmI(wc));
         }
     }
@@ -161,42 +193,81 @@ class TwoFactorLoginTest {
     void recoveryCodeIsAcceptedOnce() throws Exception {
         enroll();
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, recoveryCodes.get(0).toUpperCase());
+            enterCode(logIn(wc, "alice", PASSWORD), recoveryCodes.get(0).toUpperCase());
             assertEquals("alice", whoAmI(wc));
         }
         assertEquals(7, alice.getProperty(TotpUserProperty.class).getRecoveryCodesLeft());
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, recoveryCodes.get(0));
+            enterCode(logIn(wc, "alice", PASSWORD), recoveryCodes.get(0));
             assertEquals("anonymous", whoAmI(wc));
+        }
+    }
+
+    @Test
+    void returnsToThePageAskedBeforeLogin() throws Exception {
+        enroll();
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            wc.setThrowExceptionOnFailingStatusCode(false);
+            HtmlPage page = wc.goTo("login?from=" + j.contextPath + "/whoAmI/");
+            HtmlForm form = page.getFormByName("login");
+            form.getInputByName("j_username").setValue("alice");
+            form.getInputByName("j_password").setValue(PASSWORD);
+            HtmlPage target = enterCode(form.getButtonByName("Submit").click(), code());
+            assertThat(target.getUrl().getPath(), endsWith("/whoAmI/"));
+            assertEquals("alice", whoAmI(wc));
         }
     }
 
     @Test
     void usersWithoutSecondFactorLogInUnlessRequired() throws Exception {
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, null);
+            logIn(wc, "alice", PASSWORD);
             assertEquals("alice", whoAmI(wc));
         }
-        realm.getOfflineLogin().setRequireTwoFactor(true);
+        realm.getOfflineLogin().setTwoFactor(OfflineLogin.TWO_FACTOR_REQUIRED);
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = logIn(wc, "alice", PASSWORD, null);
+            HtmlPage page = logIn(wc, "alice", PASSWORD);
             assertThat(page.asNormalizedText(), containsString("needs two-factor authentication"));
             assertEquals("anonymous", whoAmI(wc));
         }
         // the emergency account of the escape hatch has no second factor
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "breakglass", "breakglass-pass", null);
+            logIn(wc, "breakglass", "breakglass-pass");
             assertEquals("breakglass", whoAmI(wc));
         }
+    }
+
+    @Test
+    void twoFactorOffIgnoresExistingSetups() throws Exception {
+        enroll();
+        realm.getOfflineLogin().setTwoFactor(OfflineLogin.TWO_FACTOR_OFF);
+        assertFalse(
+                ((TotpUserProperty.DescriptorImpl) j.jenkins.getDescriptor(TotpUserProperty.class)).isEnabled(),
+                "no section on the account page");
+        try (JenkinsRule.WebClient wc = j.createWebClient()) {
+            logIn(wc, "alice", PASSWORD);
+            assertEquals("alice", whoAmI(wc));
+        }
+        try (JenkinsRule.WebClient wc = j.createWebClient().withBasicApiToken(alice)) {
+            assertEquals(
+                    404,
+                    post(wc, "user/alice/" + DESCRIPTOR + "/setup")
+                            .getWebResponse()
+                            .getStatusCode());
+        }
+        // unknown values fall back to optional
+        realm.getOfflineLogin().setTwoFactor("whatever");
+        assertEquals(OfflineLogin.TWO_FACTOR_OPTIONAL, realm.getOfflineLogin().getTwoFactor());
     }
 
     @Test
     void wrongPasswordShowsNoReason() throws Exception {
         enroll();
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            HtmlPage page = logIn(wc, "alice", "wrong-password-123", code());
+            HtmlPage page = logIn(wc, "alice", "wrong-password-123");
             assertThat(page.asNormalizedText(), containsString("Invalid username or password"));
             assertThat(page.asNormalizedText(), not(containsString("two-factor")));
+            assertNotNull(page.getFormByName("login"));
         }
     }
 
@@ -224,16 +295,13 @@ class TwoFactorLoginTest {
                     .getJSONArray("codes");
             assertEquals(TotpUserProperty.RECOVERY_CODES, codes.size());
             assertTrue(alice.getProperty(TotpUserProperty.class).isEnabled());
-            assertEquals(
-                    TotpUserProperty.RECOVERY_CODES,
-                    alice.getProperty(TotpUserProperty.class).getRecoveryCodesLeft());
 
             // the account page shows it is on
-            assertThat(wc.goTo("user/alice/security/").asNormalizedText(), containsString("Turned on"));
+            assertThat(wc.goTo("user/alice/security/").asNormalizedText(), containsString("On since"));
         }
         // the code used to confirm the setup is spent, the next step logs in
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, code(1));
+            enterCode(logIn(wc, "alice", PASSWORD), code(1));
             assertEquals("alice", whoAmI(wc));
         }
     }
@@ -274,7 +342,7 @@ class TwoFactorLoginTest {
         }
         // password alone logs in again
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, null);
+            logIn(wc, "alice", PASSWORD);
             assertEquals("alice", whoAmI(wc));
         }
 
@@ -310,7 +378,7 @@ class TwoFactorLoginTest {
         }
         // the old codes are gone
         try (JenkinsRule.WebClient wc = j.createWebClient()) {
-            logIn(wc, "alice", PASSWORD, recoveryCodes.get(2));
+            enterCode(logIn(wc, "alice", PASSWORD), recoveryCodes.get(2));
             assertEquals("anonymous", whoAmI(wc));
         }
     }

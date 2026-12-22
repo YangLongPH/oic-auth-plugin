@@ -4,21 +4,10 @@
     <!-- adjunct: served to anonymous users, unlike /plugin/oic-auth/ resources -->
     <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.login"/>
     <j:set var="ssoUrl" value="${rootURL}/securityRealm/commenceLogin${from == null ? '' : '?from=' + h.urlEncode(from)}"/>
-    <j:if test="${it.twoFactorActive}">
-      <!-- otp.js moves the one-time code field into the password form above, and shows the reason of a rejected login -->
-      <j:choose>
-        <j:when test="${it.twoFactorRequired}"><j:set var="otpHint" value="${%twoFactorHintRequired}"/></j:when>
-        <j:otherwise><j:set var="otpHint" value="${%twoFactorHint}"/></j:otherwise>
-      </j:choose>
-      <div id="oic-otp" data-error="${error ? it.loginError : null}" hidden="hidden">
-        <div>
-          <label class="app-sign-in-register__form-label" for="j_otp">${%twoFactorLabel}</label>
-          <input class="jenkins-input ${inputClass}" type="text" name="j_otp" id="j_otp" inputmode="numeric"
-                 autocomplete="one-time-code" autocorrect="off" autocapitalize="off" spellcheck="false"
-                 placeholder="${otpHint}"/>
-        </div>
-      </div>
-      <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.otp"/>
+    <j:if test="${error}">
+      <!-- loginError.js puts the reason of a rejected offline login into the error box of the form above -->
+      <div id="oic-login-error" data-error="${it.loginError}" hidden="hidden"></div>
+      <st:adjunct includes="org.jenkinsci.plugins.oic.OicLoginFragment.loginError"/>
     </j:if>
     <div class="oic-alt">
       <j:if test="${!it.providerUp}">

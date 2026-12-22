@@ -1,5 +1,5 @@
 /*
- * Two-factor authentication on the account page: set up with a QR code, recovery codes, turn off.
+ * Two-factor authentication section of the account page: set up with a QR code, recovery codes, turn off.
  * Plain promises instead of async/await: the HtmlUnit browser of the Jenkins tests cannot parse them.
  */
 (function () {
@@ -24,9 +24,9 @@
     });
   }
 
-  /** Shows the error under the given element, or removes it. */
-  function showError(after, message) {
-    var error = after.parentNode.querySelector(".oic-totp-error");
+  /** Shows the error at the end of the given row, or removes it. */
+  function showError(row, message) {
+    var error = row.querySelector(".oic-totp-error");
     if (!message) {
       if (error) {
         error.remove();
@@ -37,25 +37,56 @@
       error = document.createElement("div");
       error.className = "oic-totp-error jenkins-!-error-color";
       error.setAttribute("role", "alert");
-      after.insertAdjacentElement("afterend", error);
+      row.appendChild(error);
     }
     error.textContent = message;
   }
 
-  function showCodes(section, codes) {
-    section.querySelectorAll(":scope > :not(.oic-totp-codes)").forEach(function (e) {
-      e.hidden = true;
-    });
-    var box = section.querySelector(".oic-totp-codes");
-    box.querySelector(".oic-totp-list").textContent = codes.join("\n");
-    box.hidden = false;
+  function copy(button, text, section) {
+    var done = function () {
+      var label = button.textContent;
+      button.textContent = section.dataset.copied;
+      setTimeout(function () {
+        button.textContent = label;
+      }, 1500);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done, function () {});
+    }
   }
 
-  function code(section, button) {
-    var input = section.querySelector(".oic-totp-code");
+  function showCodes(section, codes) {
+    Array.prototype.forEach.call(section.children, function (child) {
+      child.hidden = !child.classList.contains("oic-totp__codes");
+    });
+    var list = section.querySelector(".oic-totp__code-list");
+    list.innerHTML = "";
+    codes.forEach(function (code) {
+      var item = document.createElement("li");
+      item.textContent = code;
+      list.appendChild(item);
+    });
+    section.querySelector(".oic-totp-copy-codes").onclick = function () {
+      copy(this, codes.join("\n"), section);
+    };
+    section.querySelector(".oic-totp-download-codes").onclick = function () {
+      var blob = new Blob([codes.join("\n") + "\n"], { type: "text/plain" });
+      var link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = "jenkins-recovery-codes.txt";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(link.href);
+    };
+  }
+
+  /** @return the ?code= query of the input of the row, or null (and an error) when empty. */
+  function codeQuery(section, row) {
+    var input = row.querySelector(".oic-totp-code");
     var value = input ? input.value.trim() : "";
     if (!value) {
-      showError(button.parentNode, section.dataset.codeRequired);
+      showError(row, section.dataset.codeRequired);
       if (input) {
         input.focus();
       }
@@ -71,14 +102,14 @@
     }
     var endpoint = section.dataset.endpoint;
     var setup = section.querySelector(".oic-totp-setup");
-    var pending = section.querySelector(".oic-totp-pending");
     var enable = section.querySelector(".oic-totp-enable");
     var recovery = section.querySelector(".oic-totp-recovery");
     var disable = section.querySelector(".oic-totp-disable");
     var done = section.querySelector(".oic-totp-done");
-    var input = section.querySelector(".oic-totp-code");
 
     if (setup) {
+      var start = section.querySelector(".oic-totp__start");
+      var panel = section.querySelector(".oic-totp__setup");
       setup.addEventListener("click", function () {
         setup.disabled = true;
         post(section, endpoint + "/setup")
@@ -86,22 +117,27 @@
             var qr = qrcode(0, "M");
             qr.addData(json.uri);
             qr.make();
-            pending.querySelector(".oic-totp-qr").innerHTML = qr.createSvgTag(4, 0);
-            pending.querySelector(".oic-totp-secret").textContent = json.secret;
-            setup.hidden = true;
-            pending.hidden = false;
-            input.focus();
+            panel.querySelector(".oic-totp__qr").innerHTML = qr.createSvgTag({ cellSize: 4, margin: 0, scalable: true });
+            var secret = panel.querySelector(".oic-totp__secret");
+            secret.textContent = json.secret;
+            panel.querySelector(".oic-totp-copy-secret").addEventListener("click", function () {
+              copy(this, json.secret.replace(/\s/g, ""), section);
+            });
+            start.hidden = true;
+            panel.hidden = false;
+            panel.querySelector(".oic-totp-code").focus();
           })
           .catch(function (e) {
             setup.disabled = false;
-            showError(setup, e.message);
+            showError(start, e.message);
           });
       });
     }
 
     if (enable) {
+      var enableRow = enable.parentNode;
       enable.addEventListener("click", function () {
-        var query = code(section, enable);
+        var query = codeQuery(section, enableRow);
         if (!query) {
           return;
         }
@@ -112,14 +148,15 @@
           })
           .catch(function (e) {
             enable.disabled = false;
-            showError(enable.parentNode, e.message);
+            showError(enableRow, e.message);
           });
       });
     }
 
     if (recovery) {
+      var manageRow = recovery.parentNode;
       recovery.addEventListener("click", function () {
-        var query = code(section, recovery);
+        var query = codeQuery(section, manageRow);
         if (!query) {
           return;
         }
@@ -130,16 +167,17 @@
           })
           .catch(function (e) {
             recovery.disabled = false;
-            showError(recovery.parentNode, e.message);
+            showError(manageRow, e.message);
           });
       });
     }
 
     if (disable) {
+      var disableRow = disable.parentNode;
       disable.addEventListener("click", function () {
         var query = "";
         if (!disable.dataset.admin) {
-          query = code(section, disable);
+          query = codeQuery(section, disableRow);
           if (!query) {
             return;
           }
@@ -154,7 +192,7 @@
           })
           .catch(function (e) {
             disable.disabled = false;
-            showError(disable.parentNode, e.message);
+            showError(disableRow, e.message);
           });
       });
     }
@@ -165,15 +203,18 @@
       });
     }
 
-    if (input) {
-      // Enter would submit the whole account form
+    // Enter in a code field acts on its row instead of submitting the whole account form
+    section.querySelectorAll(".oic-totp-code").forEach(function (input) {
       input.addEventListener("keydown", function (e) {
         if (e.key === "Enter") {
           e.preventDefault();
-          (enable || recovery).click();
+          var button = input.parentNode.querySelector(".oic-totp-enable, .oic-totp-recovery");
+          if (button) {
+            button.click();
+          }
         }
       });
-    }
+    });
   }
 
   if (document.readyState === "loading") {
