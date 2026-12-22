@@ -1,5 +1,6 @@
 package org.jenkinsci.plugins.oic;
 
+import edu.umd.cs.findbugs.annotations.CheckForNull;
 import hudson.Extension;
 import hudson.Util;
 import hudson.model.User;
@@ -15,9 +16,12 @@ import net.sf.json.JSONObject;
 import org.jenkinsci.plugins.oic.passkey.PasskeyException;
 import org.jenkinsci.plugins.oic.passkey.PasskeyService;
 import org.jenkinsci.plugins.oic.properties.OfflineAuthenticationToken;
+import org.jenkinsci.plugins.oic.properties.OfflineLogin;
+import org.jenkinsci.plugins.oic.properties.OfflineLoginException;
 import org.kohsuke.accmod.Restricted;
 import org.kohsuke.accmod.restrictions.NoExternalUse;
 import org.kohsuke.stapler.QueryParameter;
+import org.kohsuke.stapler.Stapler;
 import org.kohsuke.stapler.StaplerRequest2;
 import org.kohsuke.stapler.StaplerResponse2;
 import org.kohsuke.stapler.interceptor.RequirePOST;
@@ -56,6 +60,39 @@ public class OicLoginFragment extends FederatedLoginService {
 
     public boolean isProviderUp() {
         return ProviderHealth.isUp();
+    }
+
+    /**
+     * @return {@code true} if the login form gets a one-time code field (offline passwords may have a second factor).
+     */
+    public boolean isTwoFactorActive() {
+        return offlineLogin() != null;
+    }
+
+    /**
+     * @return {@code true} if every offline password login needs the one-time code.
+     */
+    public boolean isTwoFactorRequired() {
+        OfflineLogin offlineLogin = offlineLogin();
+        return offlineLogin != null && offlineLogin.isRequireTwoFactor();
+    }
+
+    @CheckForNull
+    private static OfflineLogin offlineLogin() {
+        return Jenkins.get().getSecurityRealm() instanceof OicSecurityRealm realm ? realm.getOfflineLogin() : null;
+    }
+
+    /**
+     * @return why the last offline password login of this session was rejected, if it is worth telling the user
+     * (wrong second factor code...); {@code null} for a plain wrong password. Spring Security leaves the
+     * exception in the session when it redirects to the error page.
+     */
+    @CheckForNull
+    public String getLoginError() {
+        StaplerRequest2 req = Stapler.getCurrentRequest2();
+        HttpSession session = req == null ? null : req.getSession(false);
+        Object exception = session == null ? null : session.getAttribute("SPRING_SECURITY_LAST_EXCEPTION");
+        return exception instanceof OfflineLoginException e ? e.getMessage() : null;
     }
 
     /**
